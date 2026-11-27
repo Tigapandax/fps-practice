@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Range Rush — a browser target-range FPS</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0f16;
+    font-family: "Segoe UI", Verdana, sans-serif; color: #e8eef7; }
+  #game { position: fixed; inset: 0; }
+  #game canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; display: none; z-index: 5; }
+  #hud.on { display: block; }
+  .panel { position: absolute; background: rgba(8, 12, 20, 0.62); border: 1px solid rgba(120, 180, 255, 0.25);
+    border-radius: 8px; padding: 8px 14px; backdrop-filter: blur(2px); }
+  #hud-score { top: 14px; left: 14px; font-size: 20px; font-weight: 700; letter-spacing: 1px; }
+  #hud-score small { display: block; font-size: 12px; font-weight: 400; color: #9db4d0; letter-spacing: 2px; }
+  #hud-wave { top: 14px; left: 50%; transform: translateX(-50%); font-size: 16px; font-weight: 700;
+    letter-spacing: 2px; color: #ffd75e; }
+  #hud-timer { top: 14px; right: 14px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #hud-health { bottom: 16px; left: 14px; width: 230px; }
+  #hud-health .lbl { font-size: 12px; letter-spacing: 2px; color: #9db4d0; margin-bottom: 5px; }
+  #hud-health-bar { height: 12px; background: #26313f; border-radius: 6px; overflow: hidden; }
+  #hud-health-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #37d67a, #a4e34a);
+    border-radius: 6px; transition: width 0.2s; }
+  #hud-health-num { font-size: 13px; margin-top: 4px; color: #cfe3ff; }
+  #hud-ammo { bottom: 16px; right: 14px; font-size: 26px; font-weight: 700; text-align: right; }
+  #hud-ammo small { display: block; font-size: 11px; font-weight: 400; letter-spacing: 2px; color: #9db4d0; }
+  #hud-ammo .low { color: #ff5d5d; }
+
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px;
+    transform: translate(-50%, -50%); }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 3px rgba(0,0,0,0.8); }
+  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }
+  #crosshair::after { left: 0; top: 10px; width: 22px; height: 2px; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px;
+    transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ""; position: absolute; background: #ffd75e; }
+  #hitmarker::before { left: 14px; top: 0; width: 2px; height: 30px; }
+  #hitmarker::after { left: 0; top: 14px; width: 30px; height: 2px; }
+  #hitmarker.show { opacity: 1; }
+  #banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%);
+    font-size: 30px; font-weight: 800; letter-spacing: 3px; color: #ffd75e;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.8); opacity: 0; transition: opacity 0.25s; text-align: center; }
+  #banner.show { opacity: 1; }
+  #vignette { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 30, 30, 0.55) 100%); }
+  #reload-tip { position: absolute; bottom: 86px; right: 16px; font-size: 14px; font-weight: 700;
+    color: #ffd75e; letter-spacing: 1px; display: none; }
+  #reload-tip.on { display: block; }
+
+  /* ---------- Overlays ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; text-align: center;
+    background: radial-gradient(ellipse at center, rgba(10, 18, 32, 0.55) 0%, rgba(5, 8, 14, 0.88) 100%); }
+  .overlay.hidden { display: none; }
+  .overlay h1 { font-size: 58px; letter-spacing: 6px; color: #ffd75e;
+    text-shadow: 0 4px 24px rgba(255, 180, 40, 0.35); }
+  .overlay h2 { font-size: 20px; letter-spacing: 3px; color: #9db4d0; margin-top: 6px; font-weight: 400; }
+  .overlay p { max-width: 560px; margin-top: 18px; line-height: 1.6; color: #cfe3ff; font-size: 15px; }
+  .overlay .controls { margin-top: 18px; font-size: 14px; color: #9db4d0; line-height: 1.9; }
+  .overlay .controls b { color: #e8eef7; }
+  .bigbtn { margin-top: 26px; pointer-events: auto; cursor: pointer; font-size: 20px; font-weight: 800;
+    letter-spacing: 3px; color: #0b0f16; background: #ffd75e; border: none; border-radius: 10px;
+    padding: 14px 42px; box-shadow: 0 6px 30px rgba(255, 180, 40, 0.35); }
+  .bigbtn:hover { background: #ffe08a; }
+  #end-stats { margin-top: 16px; font-size: 17px; line-height: 2; color: #e8eef7; }
+  #end-stats b { color: #ffd75e; }
+  .tiny { margin-top: 22px; font-size: 12px; color: #6c7f95; letter-spacing: 1px; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div id="hud">
+  <div class="panel" id="hud-score"><small>SCORE</small><span id="hud-score-num">0</span></div>
+  <div class="panel" id="hud-wave">WAVE 1 / 5</div>
+  <div class="panel" id="hud-timer">0:00</div>
+  <div class="panel" id="hud-health">
+    <div class="lbl">HEALTH</div>
+    <div id="hud-health-bar"><div id="hud-health-fill"></div></div>
+    <div id="hud-health-num">100</div>
+  </div>
+  <div class="panel" id="hud-ammo"><span id="hud-ammo-num">12</span><small>AMMO &middot; R RELOAD</small></div>
+  <div id="crosshair"></div>
+  <div id="hitmarker"></div>
+  <div id="banner"></div>
+  <div id="reload-tip">RELOADING&hellip;</div>
+</div>
+<div id="vignette"></div>
+
+<div class="overlay" id="overlay-start">
+  <h1>RANGE RUSH</h1>
+  <h2>A BROWSER TARGET-RANGE FPS</h2>
+  <p>Clear the yard. Pop-up targets score points, rusher drones hunt you down.
+     Survive all <b>5 waves</b> and you walk out a champion — let your health hit zero
+     and the range wins.</p>
+  <div class="controls">
+    <b>W A S D</b> move &nbsp;&middot;&nbsp; <b>Mouse</b> look &nbsp;&middot;&nbsp; <b>Click</b> shoot<br>
+    <b>R</b> reload &nbsp;&middot;&nbsp; <b>Shift</b> sprint &nbsp;&middot;&nbsp; <b>Space</b> jump &nbsp;&middot;&nbsp; <b>Esc</b> pause
+  </div>
+  <button class="bigbtn" id="btn-start">CLICK TO PLAY</button>
+  <div class="tiny">DESKTOP CHROME + WEBGL &middot; NO DOWNLOAD, NO ACCOUNT</div>
+</div>
+
+<div class="overlay hidden" id="overlay-pause">
+  <h1>PAUSED</h1>
+  <h2>POINTER RELEASED</h2>
+  <button class="bigbtn" id="btn-resume">CLICK TO RESUME</button>
+</div>
+
+<div class="overlay hidden" id="overlay-end">
+  <h1 id="end-title">YOU WIN</h1>
+  <h2 id="end-sub">THE RANGE IS CLEAR</h2>
+  <div id="end-stats"></div>
+  <button class="bigbtn" id="btn-restart">PLAY AGAIN</button>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script src="./js/audio.js"></script>
+<script src="./js/world.js"></script>
+<script src="./js/targets.js"></script>
+<script src="./js/player.js"></script>
+<script src="./js/hud.js"></script>
+<script src="./js/main.js"></script>
+<script src="./js/stage.js"></script>
+</body>
+</html>
